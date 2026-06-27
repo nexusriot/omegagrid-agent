@@ -22,10 +22,10 @@ def main():
         sys.exit(1)
 
     gateway_url = os.environ.get("GATEWAY_URL", "http://127.0.0.1:8000")
-    logger.info("Starting Telegram bot (gateway: %s)", gateway_url)
+    api_key = os.environ.get("GATEWAY_API_KEY", "")
+    logger.info("Starting Telegram bot (gateway: %s, auth: %s)", gateway_url, "yes" if api_key else "no")
 
-
-    app = build_bot(token=token, gateway_url=gateway_url)
+    app = build_bot(token=token, gateway_url=gateway_url, api_key=api_key)
     app.run_polling()
 
 

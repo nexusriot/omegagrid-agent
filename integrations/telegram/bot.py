@@ -10,12 +10,14 @@ from integrations.telegram.handlers import (
     auth_list_handler,
     text_handler,
     set_gateway_url,
+    set_api_key,
 )
 
 
-def build_bot(token: str, gateway_url: str = "http://127.0.0.1:8000"):
+def build_bot(token: str, gateway_url: str = "http://127.0.0.1:8000", api_key: str = ""):
     """Build and return a configured Telegram bot application."""
     set_gateway_url(gateway_url)
+    set_api_key(api_key)
 
     app = ApplicationBuilder().token(token).build()
     app.bot_data["auth_store"] = UserStore.from_env()

@@ -12,6 +12,7 @@ from memory.vector_store import VectorStore
 from tools.registry import ToolRegistry
 from tools.vector_add import VectorAddTool
 from tools.vector_search import VectorSearchTool
+from tools.cache import SkillCache, CachedSkill
 from skills.registry import SkillRegistry
 from skills.weather import WeatherSkill
 from skills.datetime_skill import DateTimeSkill
@@ -36,6 +37,8 @@ from skills.uuid_gen import UuidGenSkill
 from skills.password_gen import PasswordGenSkill
 from skills.qr_generate import QrGenerateSkill
 from skills.cidr_calc import CidrCalcSkill
+from skills.doc_ingest import DocumentIngestSkill
+from skills.delegate import DelegateSkill
 from scheduler.store import SchedulerStore
 from scheduler.runner import SchedulerRunner
 
@@ -108,6 +111,7 @@ def build_container() -> Container:
     context_tail = int(os.environ.get("AGENT_CONTEXT_TAIL", "30"))
     memory_hits = int(os.environ.get("AGENT_MEMORY_HITS", "5"))
     dedup_distance = float(os.environ.get("AGENT_DEDUP_DISTANCE", "0.08"))
+    cache_ttl = int(os.environ.get("SKILL_CACHE_TTL", "300"))  # 5-min default
 
     provider = os.environ.get("LLM_PROVIDER", "ollama").lower()
     chat, embed = _build_llm_clients(provider)
@@ -124,6 +128,8 @@ def build_container() -> Container:
     tools.register(VectorAddTool(vector_store=vector))
     tools.register(VectorSearchTool(vector_store=vector))
 
+    skill_cache = SkillCache(ttl_seconds=cache_ttl)
+
     # Skills
     skills = SkillRegistry()
     skills.register(WeatherSkill())
@@ -136,19 +142,19 @@ def build_container() -> Container:
     skills.register(WebScrapeSkill(
         timeout=float(os.environ.get("SKILL_HTTP_TIMEOUT", "15")),
     ))
-    skills.register(DnsLookupSkill())
+    skills.register(CachedSkill(DnsLookupSkill(), skill_cache))
     skills.register(CronScheduleSkill())
-    skills.register(PingCheckSkill())
+    skills.register(CachedSkill(PingCheckSkill(), skill_cache))
     ssh_enabled = os.environ.get("SKILL_SSH_ENABLED", "false").lower() in ("true", "1", "yes")
     skills.register(PortScanSkill())
-    skills.register(HttpHealthSkill())
-    skills.register(WhoisLookupSkill())
+    skills.register(CachedSkill(HttpHealthSkill(), skill_cache))
+    skills.register(CachedSkill(WhoisLookupSkill(), skill_cache))
     skills.register(Base64Skill())
     skills.register(HashSkill())
     skills.register(MathEvalSkill())
-    skills.register(IpInfoSkill(
+    skills.register(CachedSkill(IpInfoSkill(
         timeout=float(os.environ.get("SKILL_HTTP_TIMEOUT", "10")),
-    ))
+    ), skill_cache))
     skills.register(UuidGenSkill())
     skills.register(PasswordGenSkill())
     skills.register(QrGenerateSkill())
@@ -159,6 +165,11 @@ def build_container() -> Container:
         default_user=os.environ.get("SKILL_SSH_DEFAULT_USER", ""),
         private_key_content=os.environ.get("SKILL_SSH_PRIVATE_KEY", ""),
     ))
+    skills.register(DocumentIngestSkill(vector_store=vector))
+
+    # Delegate skill — registered now but wired to agent after agent is created
+    delegate_skill = DelegateSkill()
+    skills.register(delegate_skill)
 
     # Late-binding callable used by pipeline steps and the scheduler so they
     # always look up the *current* skill registry (which may have been mutated
@@ -204,6 +215,9 @@ def build_container() -> Container:
         context_tail=context_tail,
         memory_hits=memory_hits,
     )
+
+    # Wire delegate skill to the now-created agent
+    delegate_skill.set_agent(agent)
 
     return Container(agent=agent, history=history, vector=vector,
                      tools=tools, skills=skills, chat=chat, embed=embed,

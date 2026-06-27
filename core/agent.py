@@ -235,7 +235,16 @@ class AgentService:
                 self.history_store.add_message(sid, "assistant", answer)
 
                 if remember and answer.strip():
-                    pass
+                    try:
+                        mem_text = f"Q: {query[:300]}\nA: {answer[:600]}"
+                        self.vector_store.add_text(mem_text, meta={
+                            "session_id": sid,
+                            "type": "qa_summary",
+                            "query": query[:200],
+                        })
+                        debug_lines.append(f"[memory] saved Q&A summary to vector store (len={len(mem_text)})")
+                    except Exception as _e:
+                        debug_lines.append(f"[memory] ERROR saving to vector store: {_e}")
 
                 timings.update(timer.as_dict())
                 return {
@@ -413,6 +422,16 @@ class AgentService:
                 raw_answer = data.get("answer", "")
                 answer = raw_answer if isinstance(raw_answer, str) else json.dumps(raw_answer, ensure_ascii=False, indent=2)
                 self.history_store.add_message(sid, "assistant", answer)
+                if remember and answer.strip():
+                    try:
+                        mem_text = f"Q: {query[:300]}\nA: {answer[:600]}"
+                        self.vector_store.add_text(mem_text, meta={
+                            "session_id": sid,
+                            "type": "qa_summary",
+                            "query": query[:200],
+                        })
+                    except Exception:
+                        pass
                 timings.update(timer.as_dict())
                 yield {
                     "event": "final",

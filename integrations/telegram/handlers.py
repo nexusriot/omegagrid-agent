@@ -32,16 +32,26 @@ async def _safe_reply(message, text: str, parse_mode=None):
         else:
             raise
 
-# The gateway URL is set at bot startup via set_gateway_url()
+# The gateway URL and API key are set at bot startup
 _gateway_url: str = "http://127.0.0.1:8000"
+_api_key: str = ""
 
 # Per-user session tracking (chat_id -> session_id)
 _sessions: dict[int, int] = {}
 
 
-def set_gateway_url(url: str):
+def set_gateway_url(url: str) -> None:
     global _gateway_url
     _gateway_url = url.rstrip("/")
+
+
+def set_api_key(key: str) -> None:
+    global _api_key
+    _api_key = key
+
+
+def _auth_headers() -> dict[str, str]:
+    return {"X-API-Key": _api_key} if _api_key else {}
 
 
 def _get_auth_store(context: ContextTypes.DEFAULT_TYPE):
@@ -72,7 +82,7 @@ def _query_agent(text: str, chat_id: int) -> dict[str, Any]:
     if sid:
         payload["session_id"] = sid
 
-    resp = requests.post(f"{_gateway_url}/api/query", json=payload, timeout=180)
+    resp = requests.post(f"{_gateway_url}/api/query", json=payload, headers=_auth_headers(), timeout=180)
     resp.raise_for_status()
     data = resp.json()
 
@@ -144,6 +154,7 @@ async def _stream_to_message(message, text: str, chat_id: int):
         resp = requests.post(
             f"{_gateway_url}/api/query/stream",
             json=payload,
+            headers=_auth_headers(),
             stream=True,
             timeout=300,
         )
@@ -267,7 +278,7 @@ async def skills_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not await _ensure_authorized(update, context):
         return
     try:
-        resp = requests.get(f"{_gateway_url}/api/skills", timeout=10)
+        resp = requests.get(f"{_gateway_url}/api/skills", headers=_auth_headers(), timeout=10)
         resp.raise_for_status()
         skills = resp.json().get("skills", [])
         if not skills:
